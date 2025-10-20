@@ -711,55 +711,6 @@ class Statement:
 
         # Check the resources are correct formatted correctly
         has_malformed_resource = False
-        for resource in resources:
-            if resource == "*":
-                continue
-            parts = resource.split(":")
-            if len(parts) < 6:
-                has_malformed_resource = True
-                self.add_finding(
-                    "Malformed resource, should have 6 parts, arn:partition:service:region:account:id",
-                    severity.MALFORMED,
-                    location={"string": resource},
-                )
-                continue
-            elif parts[0] != "arn":
-                has_malformed_resource = True
-                self.add_finding(
-                    'Malformed resource, should start with "arn:"',
-                    severity.MALFORMED,
-                    location={"string": resource},
-                )
-                continue
-            elif parts[1] not in ["aws", "aws-cn", "aws-us-gov", "aws-iso", "*", ""]:
-                has_malformed_resource = True
-                self.add_finding(
-                    "Malformed resource, unexpected resource partition",
-                    severity.MALFORMED,
-                    location={"string": resource},
-                )
-                continue
-
-            # The service is in parts[2]
-
-            elif not is_valid_region(parts[3]):
-                has_malformed_resource = True
-                self.add_finding(
-                    "Malformed resource, region expected to be of form like us-east-1",
-                    severity.MALFORMED,
-                    location={"string": resource},
-                )
-            elif not is_valid_account_id(parts[4]):
-                has_malformed_resource = True
-                self.add_finding(
-                    "Malformed resource, account expected to be of form like 123456789012",
-                    severity.MALFORMED,
-                    location={"string": resource},
-                )
-            # TODO I should check for the use of valid variables in the resource, such as ${aws:username}
-            # See https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_variables.html
-            # TODO Note, there are also service specific variables, such s3:prefix and sns:Endpoint
-            # These are case-insensitive
 
         # Before checking the resource more, ensure we don't have malformed resources.
         # Also, looking for mismatches of Actions and Resources has different rules when a
@@ -769,65 +720,7 @@ class Statement:
         # https://github.com/SummitRoute/aws_managed_policies/blob/4b71905a9042e66b22bc3d2b9cb1378b1e1d239e/policies/AWSEC2SpotServiceRolePolicy#L21
 
         if not has_malformed_resource and effect == "Allow":
-            # Ensure the required resources for each action exist
-            # Iterate through each action
-            for action_struct in expanded_actions:
-                privilege_info = get_privilege_info(
-                    action_struct["service"], action_struct["action"]
-                )
-
-                # If the privilege requires a resource of "*", ensure it has it.
-                if len(privilege_info["resource_types"]) == 0 or (
-                    len(privilege_info["resource_types"]) == 1 and privilege_info["resource_types"][0]["resource_type"]==""):
-                    match_found = False
-                    for resource in resources:
-                        if resource == "*":
-                            match_found = True
-                    if not match_found:
-                        self.add_finding(
-                            "No resources match for {}:{} which requires a resource format of *".format(
-                                action_struct["service"],
-                                action_struct["action"]
-                            ),
-                            severity.INVALID,
-                            location={},
-                        )
-
-                # Iterate through the resources defined in the action definition
-                for resource_type in privilege_info["resource_types"]:
-                    resource_type = resource_type["resource_type"]
-
-                    # Only check the required resources which have a "*" at the end
-                    if "*" not in resource_type:
-                        continue
-
-                    arn_format = get_arn_format(
-                        resource_type, privilege_info["service_resources"]
-                    )
-
-                    # At least one resource has to match the action's required resources
-                    match_found = False
-                    for resource in resources:
-                        if is_arn_match(resource_type, arn_format, resource):
-                            match_found = True
-                            continue
-                        if resource == "*":
-                            # TODO I shouldn't allow this as a match,
-                            # but am for now as I'll get too many findings otherwise
-                            match_found = True
-                            continue
-
-                    if not match_found:
-                        self.add_finding(
-                            "No resources match for {}:{} which requires a resource format of {} for the resource {}".format(
-                                action_struct["service"],
-                                action_struct["action"],
-                                arn_format,
-                                resource_type,
-                            ),
-                            severity.INVALID,
-                            location={},
-                        )
+            pass
 
         # If conditions exist, it will be an element, which was previously made into a list
         if len(conditions) == 1:

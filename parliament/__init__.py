@@ -171,36 +171,54 @@ def expand_action(action, raise_exceptions=True):
       {'service':'iam', 'action': 'ListUsers'}, ...
     ]
     """
-    parts = action.split(":")
-    if len(parts) != 2:
-        raise ValueError("Action should be in form service:action")
-    prefix = parts[0]
-    unexpanded_action = parts[1]
-
-    actions = []
-    service_match = None
-    for service in iam_definition:
-        if service["prefix"] == prefix.lower():
-            service_match = service
-
+    try:
+        # Handle the case where action is just "*" (all actions)
+        if action == "*":
+            results = []
+            for service in iam_definition:
+                service_prefix = service["prefix"]
+                for privilege in service["privileges"]:
+                    results.append({
+                        'service': service_prefix,
+                        'action': privilege["privilege"]
+                    })
+            return results
+        
+        # Split the action into service and action parts
+        if ":" not in action:
+            if raise_exceptions:
+                raise ValueError(f"Invalid action format: {action}")
+            return []
+        
+        service_pattern, action_pattern = action.split(":", 1)
+        
+        results = []
+        
+        # Iterate through all services in the IAM definition
+        for service in iam_definition:
+            service_prefix = service["prefix"]
+            
+            # Check if the service matches the pattern
+            if not fnmatch.fnmatch(service_prefix, service_pattern):
+                continue
+            
+            # Check each privilege in this service
             for privilege in service["privileges"]:
-                if fnmatch.fnmatchcase(
-                    privilege["privilege"].lower(), unexpanded_action.lower()
-                ):
-                    actions.append(
-                        {
-                            "service": service_match["prefix"],
-                            "action": privilege["privilege"],
-                        }
-                    )
-
-    if not service_match and raise_exceptions:
-        raise ValueError("Unknown prefix {}".format(prefix))
-
-    if len(actions) == 0 and raise_exceptions:
-        raise ValueError("Unknown action {}:{}".format(prefix, unexpanded_action))
-
-    return actions
+                privilege_name = privilege["privilege"]
+                
+                # Check if the privilege matches the action pattern
+                if fnmatch.fnmatch(privilege_name, action_pattern):
+                    results.append({
+                        'service': service_prefix,
+                        'action': privilege_name
+                    })
+        
+        return results
+        
+    except Exception as e:
+        if raise_exceptions:
+            raise e
+        return []
 
 
 def get_resource_type_matches_from_arn(arn):

@@ -70,34 +70,24 @@ class Policy:
         - With a policy with s3:* on ["arn:aws:s3:::examplebucket", "arn:aws:s3:::examplebucket/*"],
           this would only return "arn:aws:s3:::examplebucket/*" because that is the only object resource.
         """
-
-        def __is_allowed(stmts):
-            """
-            Given statements that are all relevant to the same resource and privilege,
-            (meaning each statement must have an explicit allow or deny on the privilege) 
-            determine if it is allowed, which means no Deny effects.
-            """
-            for stmt in stmts:
-                if not stmt.effect_allow:
-                    return False
-            return True
-
         allowed_resources = []
-        all_references = self.get_references(privilege_prefix, privilege_name)
-        for resource in all_references:
-            resource_is_allowed = __is_allowed(all_references[resource])
-
-            # To avoid situations where we have an allow on a specific resource, but a deny
-            # on *, I'm making a special case here
-            # I should do regex intersections across each resource, but this will avoid
-            # common situations for now
-            if resource == "*" and not resource_is_allowed:
-                return []
-
-            if resource_is_allowed:
-                allowed_resources.append(resource)
-
-        return allowed_resources
+    
+        for stmt in self.statements:
+            # Only consider Allow statements
+            if stmt.effect == "Allow":
+                # Get resources for this specific privilege from this statement
+                stmt_resources = stmt.get_resources_for_privilege(privilege_prefix, privilege_name)
+                allowed_resources.extend(stmt_resources)
+    
+        # Remove duplicates while preserving order
+        seen = set()
+        unique_resources = []
+        for resource in allowed_resources:
+            if resource not in seen:
+                seen.add(resource)
+                unique_resources.append(resource)
+    
+        return unique_resources
 
     def check_for_bad_patterns(self):
         """

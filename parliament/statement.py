@@ -274,33 +274,51 @@ class Statement:
         or because the action is not in the NotAction. For example, if we have an Allow on NotAction "ec2:*",
         then this, with "s3" "GetObject" returns True.
         """
-
+        full_privilege = f"{privilege_prefix}:{privilege_name}"
+    
         if "Action" in self.stmt:
-            for action in make_list(self.stmt["Action"]):
+            # Check if the privilege matches any action in the Action list
+            actions = make_list(self.stmt["Action"])
+            for action in actions:
+                # Handle exact match
+                if action == full_privilege:
+                    return True
+                # Handle wildcard matches
                 if action == "*" or action == "*:*":
                     return True
-
-                for action_struct in expand_action(action, raise_exceptions=False):
-                    if (
-                        action_struct["service"] == privilege_prefix
-                        and action_struct["action"] == privilege_name
-                    ):
+                # Handle service-level wildcards like "s3:*"
+                if action.endswith("*"):
+                    action_prefix = action[:-1]  # Remove the *
+                    if full_privilege.startswith(action_prefix):
                         return True
+                # Handle fnmatch-style wildcards
+                if fnmatch.fnmatch(full_privilege, action):
+                    return True
             return False
-
-        # Else, we're dealing with a NotAction
-        for action in make_list(self.stmt["NotAction"]):
-            if action == "*" or action == "*:*":
-                # I don't think it makes sense to have a "NotAction" of "*", but I'm including this check anyway.
-                return False
-
-            for action_struct in expand_action(action, raise_exceptions=False):
-                if (
-                    action_struct["service"] == privilege_prefix
-                    and action_struct["action"] == privilege_name
-                ):
+    
+        elif "NotAction" in self.stmt:
+            # Check if the privilege is NOT in the NotAction list
+            not_actions = make_list(self.stmt["NotAction"])
+            for not_action in not_actions:
+                # Handle exact match
+                if not_action == full_privilege:
                     return False
-        return True
+                # Handle wildcard matches
+                if not_action == "*" or not_action == "*:*":
+                    return False
+                # Handle service-level wildcards like "s3:*"
+                if not_action.endswith("*"):
+                    not_action_prefix = not_action[:-1]  # Remove the *
+                    if full_privilege.startswith(not_action_prefix):
+                        return False
+                # Handle fnmatch-style wildcards
+                if fnmatch.fnmatch(full_privilege, not_action):
+                    return False
+            # If not found in NotAction list, then it's included
+            return True
+    
+        # Should not reach here if statement is valid
+        return False
 
     def get_resources_for_privilege(self, privilege_prefix, privilege_name):
         """

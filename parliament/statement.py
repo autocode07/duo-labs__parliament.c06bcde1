@@ -368,59 +368,137 @@ class Statement:
         """
         Checks that the Principal (or NotPrincipal) element conforms to expectations
         """
-
-        for principal in make_list(principal_element):
-            if principal == "*":
-                continue
-            for key in principal:
-                if key == "AWS":
-                    for aws_principal in make_list(principal[key]):
-                        account_id_regex = re.compile("^\d{12}$")
-                        arn_regex = re.compile("^arn:[-a-z\*]*:iam::(\d{12}|):.*$")
-
-                        if aws_principal == "*":
-                            pass
-                        elif account_id_regex.match(aws_principal):
-                            pass
-                        elif arn_regex.match(aws_principal):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown AWS principal: {}".format(aws_principal),
-                                severity.INVALID,
-                                location={"location": aws_principal},
-                            )
-                elif key == "Federated":
-                    for federation in make_list(principal[key]):
-                        saml_regex = re.compile(
-                            "^arn:[-a-z\*]*:iam::\d{12}:saml-provider/.*$"
-                        )
-                        if federation in [
-                            "cognito-identity.amazonaws.com",
-                            "www.amazon.com",
-                            "graph.facebook.com",
-                            "accounts.google.com",
-                        ]:
-                            pass
-                        elif saml_regex.match(federation):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown federation source: {}".format(federation),
-                                severity.INVALID,
-                                location={"location": federation},
-                            )
-                elif key == "Service":
-                    # This should be something like apigateway.amazonaws.com
-                    # I don't know what all the restrictions could be though.
-                    pass
-                else:
+        if principal_element == "*":
+            # Allow wildcard principal
+            return
+    
+        if isinstance(principal_element, str):
+            # Convert single string to list for uniform processing
+            principal_element = [principal_element]
+    
+        if isinstance(principal_element, list):
+            # Handle list of principals (legacy format)
+            for principal in principal_element:
+                if not isinstance(principal, str):
                     self.add_finding(
-                        "Unknown principal: {}".format(key),
-                        severity.INVALID,
-                        location={"location": principal_element},
+                        "Principal must be a string",
+                        severity.MALFORMED,
+                        location={"string": principal}
                     )
-        return True
+                    continue
+                self._validate_principal_value("AWS", principal)
+    
+        elif isinstance(principal_element, dict):
+            # Handle dictionary format with principal types
+            valid_principal_types = ["AWS", "Service", "Federated", "CanonicalUser"]
+        
+            for principal_type, principal_values in principal_element.items():
+                if principal_type not in valid_principal_types:
+                    self.add_finding(
+                        f"Unknown principal type: {principal_type}",
+                        severity.INVALID,
+                        location={"string": principal_type}
+                    )
+                    continue
+            
+                # Ensure principal_values is a list for uniform processing
+                if isinstance(principal_values, str):
+                    principal_values = [principal_values]
+                elif not isinstance(principal_values, list):
+                    self.add_finding(
+                        "Principal values must be a string or list of strings",
+                        severity.MALFORMED,
+                        location={"string": principal_values}
+                    )
+                    continue
+            
+                for principal_value in principal_values:
+                    if not isinstance(principal_value, str):
+                        self.add_finding(
+                            "Principal value must be a string",
+                            severity.MALFORMED,
+                            location={"string": principal_value}
+                        )
+                        continue
+                    self._validate_principal_value(principal_type, principal_value)
+    
+        else:
+            self.add_finding(
+                "Principal must be a string, list, or dictionary",
+                severity.MALFORMED,
+                location={"string": principal_element}
+            )
+
+    def _validate_principal_value(self, principal_type, principal_value):
+        """Helper method to validate individual principal values"""
+        if principal_value == "*":
+            return
+    
+        if principal_type == "AWS":
+            # AWS principals can be ARNs or account IDs
+            if principal_value.startswith("arn:"):
+                # Validate ARN format
+                parts = principal_value.split(":")
+                if len(parts) < 6:
+                    self.add_finding(
+                        "Malformed ARN in principal",
+                        severity.MALFORMED,
+                        location={"string": principal_value}
+                    )
+                elif parts[0] != "arn":
+                    self.add_finding(
+                        'Principal ARN should start with "arn:"',
+                        severity.MALFORMED,
+                        location={"string": principal_value}
+                    )
+                elif parts[1] not in ["aws", "aws-cn", "aws-us-gov", "aws-iso"]:
+                    self.add_finding(
+                        "Unexpected partition in principal ARN",
+                        severity.MALFORMED,
+                        location={"string": principal_value}
+                    )
+            else:
+                # Should be an account ID
+                if not is_valid_account_id(principal_value):
+                    self.add_finding(
+                        "Invalid account ID in principal",
+                        severity.MALFORMED,
+                        location={"string": principal_value}
+                    )
+    
+        elif principal_type == "Service":
+            # Service principals should end with .amazonaws.com or similar
+            if not (principal_value.endswith(".amazonaws.com") or 
+                    principal_value.endswith(".amazonaws.com.cn") or
+                    principal_value.endswith(".c2s.ic.gov") or
+                    principal_value.endswith(".sc2s.sgov.gov")):
+                self.add_finding(
+                    "Service principal should end with .amazonaws.com or similar",
+                    severity.INVALID,
+                    location={"string": principal_value}
+                )
+    
+        elif principal_type == "Federated":
+            # Federated principals are typically ARNs or domain names
+            if principal_value.startswith("arn:"):
+                # Basic ARN validation
+                parts = principal_value.split(":")
+                if len(parts) < 6 or parts[0] != "arn":
+                    self.add_finding(
+                        "Malformed ARN in federated principal",
+                        severity.MALFORMED,
+                        location={"string": principal_value}
+                    )
+            # Other federated principals like domain names are harder to validate
+    
+        elif principal_type == "CanonicalUser":
+            # Canonical user IDs are 64-character hex strings
+            if not re.match("^[a-f0-9]{64}$", principal_value):
+                self.add_finding(
+                    "Canonical user ID should be a 64-character hexadecimal string",
+                    severity.INVALID,
+                    location={"string": principal_value}
+                )
 
     def _check_condition(self, operator, condition_block, expanded_actions):
         """

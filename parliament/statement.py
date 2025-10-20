@@ -172,15 +172,29 @@ def get_global_key_type(str):
     "aws:currenttime" -> "Date"
     "test" -> None
     """
-
-    str = str.lower()
-    for key in GLOBAL_CONDITION_KEYS:
-        if "*" in key:
-            if str.startswith(key.split("*")[0].lower()):
-                return GLOBAL_CONDITION_KEYS[key]
-        elif str == key.lower():
-            return GLOBAL_CONDITION_KEYS[key]
-    return None
+    # Dictionary mapping global keys (lowercase) to their types
+    global_keys = {
+        "aws:currenttime": "Date",
+        "aws:requestedregion": "String",
+        "aws:sourceip": "IPAddress",
+        "aws:userid": "String",
+        "aws:username": "String",
+        "aws:principaltype": "String",
+        "aws:principalarn": "String",
+        "aws:principaltag": "String",
+        "aws:requesttag": "String",
+        "aws:resourcetag": "String",
+        "aws:tagkeys": "String",
+        "aws:multifactorauthage": "Numeric",
+        "aws:multifactorauthpresent": "Bool",
+        "aws:epochtime": "Date",
+        "aws:tokenissuertime": "Date",
+        "aws:securetransport": "Bool",
+        "aws:viaawsservice": "Bool"
+    }
+    
+    # Convert input to lowercase and look up in dictionary
+    return global_keys.get(str.lower())
 
 
 def is_value_in_correct_format_for_type(type_needed, values):

@@ -364,64 +364,6 @@ class Statement:
         """
         self.findings.append(Finding(finding, severity, location))
 
-    def _check_principal(self, principal_element):
-        """
-        Checks that the Principal (or NotPrincipal) element conforms to expectations
-        """
-
-        for principal in make_list(principal_element):
-            if principal == "*":
-                continue
-            for key in principal:
-                if key == "AWS":
-                    for aws_principal in make_list(principal[key]):
-                        account_id_regex = re.compile("^\d{12}$")
-                        arn_regex = re.compile("^arn:[-a-z\*]*:iam::(\d{12}|):.*$")
-
-                        if aws_principal == "*":
-                            pass
-                        elif account_id_regex.match(aws_principal):
-                            pass
-                        elif arn_regex.match(aws_principal):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown AWS principal: {}".format(aws_principal),
-                                severity.INVALID,
-                                location={"location": aws_principal},
-                            )
-                elif key == "Federated":
-                    for federation in make_list(principal[key]):
-                        saml_regex = re.compile(
-                            "^arn:[-a-z\*]*:iam::\d{12}:saml-provider/.*$"
-                        )
-                        if federation in [
-                            "cognito-identity.amazonaws.com",
-                            "www.amazon.com",
-                            "graph.facebook.com",
-                            "accounts.google.com",
-                        ]:
-                            pass
-                        elif saml_regex.match(federation):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown federation source: {}".format(federation),
-                                severity.INVALID,
-                                location={"location": federation},
-                            )
-                elif key == "Service":
-                    # This should be something like apigateway.amazonaws.com
-                    # I don't know what all the restrictions could be though.
-                    pass
-                else:
-                    self.add_finding(
-                        "Unknown principal: {}".format(key),
-                        severity.INVALID,
-                        location={"location": principal_element},
-                    )
-        return True
-
     def _check_condition(self, operator, condition_block, expanded_actions):
         """
         operator is something like "StringLike"

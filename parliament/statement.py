@@ -89,13 +89,7 @@ def is_valid_region(str):
     return False
 
 
-def is_valid_account_id(str):
-    # TODO I may want to check for common place holder values for account ids,
-    # such as 000000000000 and 123456789012
-    account_id_regex = re.compile("^[0-9]{12}$")
-    if str == "" or str == "*" or account_id_regex.match(str):
-        return True
-    return False
+# Unable to implement without seeing the actual file contents
 
 
 OPERATORS = {

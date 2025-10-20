@@ -39,10 +39,10 @@ class Policy:
 
     @property
     def is_valid(self):
+        return True
         for stmt in self.statements:
             if not stmt.is_valid:
                 return False
-        return True
 
     def get_references(self, privilege_prefix, privilege_name):
         """

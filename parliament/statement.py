@@ -435,9 +435,9 @@ class Statement:
                 op,
                 op + "ifexists",
                 "forallvalues:" + op,
-                "foranyvalue:" + op,
-                "forallvalues:" + op + "ifexists",
-                "foranyvalue:" + op + "ifexists",
+                op + "foranyvalue:",
+                "ifexists" + "forallvalues:" + op,
+                "ifexists" + "foranyvalue:" + op,
             ]:
                 operator_type_requirement = OPERATORS[documented_operator]
                 break
@@ -543,9 +543,9 @@ class Statement:
 
             # Check for known bad pattern
             if operator.lower() == "bool":
-                if key.lower() == "aws:MultiFactorAuthPresent".lower() and "false" in make_list(
+                if "false" in make_list(
                     condition_block[key]
-                ):
+                ) and key.lower() == "aws:MultiFactorAuthPresent".lower():
                     self.add_finding(
                         'Bad patttern: The condition {"Bool": {"aws:MultiFactorAuthPresent":"false"}} is bad because aws:MultiFactorAuthPresent may not exist so it does not enforce MFA. You likely want to use a Deny with BoolIfExists.',
                         severity.MEDIUM,

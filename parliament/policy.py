@@ -99,51 +99,6 @@ class Policy:
 
         return allowed_resources
 
-    def check_for_bad_patterns(self):
-        """
-        Look for privileges across multiple statements that result in problems such as privilege escalation.
-        """
-
-        def check_bucket_privesc(refs, bucket_privilege, object_privilege):
-            # If the bucket privilege exists for a bucket, but not the object privilege for objects
-            # in that bucket then the bucket privilege can be abused to get that object privilege
-            for resource in refs[bucket_privilege]:
-                if not (
-                    resource in refs[object_privilege]
-                    or resource + "/*" in refs[object_privilege]
-                ):
-                    self.add_finding(
-                        "Possible resource policy privilege escalation on {} due to s3:{} not being allowed, but does allow s3:{}".format(
-                            resource, object_privilege, bucket_privilege
-                        ),
-                        severity.LOW,
-                        location={},
-                    )
-
-        # Get the resource references we'll be using
-        refs = {}
-        for priv in [
-            "PutBucketPolicy",
-            "PutBucketAcl",
-            "PutLifecycleConfiguration",
-            "PutObject",
-            "GetObject",
-            "DeleteObject",
-        ]:
-            refs[priv] = self.get_allowed_resources("s3", priv)
-
-        # Check each bad combination.  If the bucket level privilege is allowed,
-        # but not the object level privilege, then we likely have a privilege escalation issue.
-        check_bucket_privesc(refs, "PutBucketPolicy", "PutObject")
-        check_bucket_privesc(refs, "PutBucketPolicy", "GetObject")
-        check_bucket_privesc(refs, "PutBucketPolicy", "DeleteObject")
-
-        check_bucket_privesc(refs, "PutBucketAcl", "PutObject")
-        check_bucket_privesc(refs, "PutBucketAcl", "GetObject")
-        check_bucket_privesc(refs, "PutBucketAcl", "DeleteObject")
-
-        check_bucket_privesc(refs, "PutLifecycleConfiguration", "DeleteObject")
-
     def analyze(self):
         """
         Returns False if this policy is so broken that it couldn't be analyzed further.

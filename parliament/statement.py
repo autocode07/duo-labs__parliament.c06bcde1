@@ -251,22 +251,6 @@ class Statement:
 
     _is_valid = True
 
-    def __init__(self, stmt, analyze=True):
-        self.findings = []
-        self.stmt = stmt
-        if analyze:
-            if not self.analyze_statement():
-                # Statement is malformed
-                self._is_valid = False
-                return
-
-    def __str__(self):
-        return json.dumps(self.stmt, indent=2)
-
-    @property
-    def is_valid(self):
-        return self._is_valid
-
     def in_actions(self, privilege_prefix, privilege_name):
         """
         Given "s3" "GetObject", determine if the privilege is in this statement.
@@ -302,125 +286,14 @@ class Statement:
                     return False
         return True
 
-    def get_resources_for_privilege(self, privilege_prefix, privilege_name):
-        """
-        If this privilege is allowed or denied by this statement, return the relevant resources.
-        Else return None.
-
-        For example, if the statement has Actions 's3:*', and resources
-        ["arn:aws:s3:::bucket", "arn:aws:s3:::bucket/*"]
-        and the privilege given is 's3:PutBucketPolicy' this should return ["arn:aws:s3:::bucket"],
-        as the other resource is only applicable to object related privileges.
-        
-        If the privilege given is 's3:ListAllMyBuckets' this should return None, as that privilege does not
-        apply to these resources.
-        """
-
-        if not self.in_actions(privilege_prefix, privilege_name):
-            # Given privilege is unrelated to this statement
-            return []
-
-        if "NotResource" in self.stmt:
-            # TODO How should I handle NotResource?
-            return ["*"]
-
-        affected_resources = []
-        privilege_info = get_privilege_info(privilege_prefix, privilege_name)
-
-        # Iterate through the resources defined in the action definition
-        for resource_type in privilege_info["resource_types"]:
-            resource_type = resource_type["resource_type"]
-
-            # Only check the required resources which have a "*" at the end
-            if "*" not in resource_type:
-                continue
-
-            arn_format = get_arn_format(
-                resource_type, privilege_info["service_resources"]
-            )
-
-            # At least one resource has to match the action's required resources
-            for resource in make_list(self.stmt["Resource"]):
-                if is_arn_match(resource_type, arn_format, resource):
-                    affected_resources.append(resource)
-                elif resource == "*":
-                    affected_resources.append(resource)
-
-        # Ensure we match on "*"
-        for resource in make_list(self.stmt["Resource"]):
-            if resource == "*":
-                affected_resources.append(resource)
-
-        return affected_resources
-
-    def add_finding(self, finding, severity, location={}):
-        """
-        Add finding to the class.
-
-        finding: String specifiying the problem
-        severity: misc.severity identifier
-        location: Dictionary with information about where this problem is. Often set to:
-            {"location": "string"}
-        """
-        self.findings.append(Finding(finding, severity, location))
-
-    def _check_principal(self, principal_element):
-        """
-        Checks that the Principal (or NotPrincipal) element conforms to expectations
-        """
-
-        for principal in make_list(principal_element):
-            if principal == "*":
-                continue
-            for key in principal:
-                if key == "AWS":
-                    for aws_principal in make_list(principal[key]):
-                        account_id_regex = re.compile("^\d{12}$")
-                        arn_regex = re.compile("^arn:[-a-z\*]*:iam::(\d{12}|):.*$")
-
-                        if aws_principal == "*":
-                            pass
-                        elif account_id_regex.match(aws_principal):
-                            pass
-                        elif arn_regex.match(aws_principal):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown AWS principal: {}".format(aws_principal),
-                                severity.INVALID,
-                                location={"location": aws_principal},
-                            )
-                elif key == "Federated":
-                    for federation in make_list(principal[key]):
-                        saml_regex = re.compile(
-                            "^arn:[-a-z\*]*:iam::\d{12}:saml-provider/.*$"
-                        )
-                        if federation in [
-                            "cognito-identity.amazonaws.com",
-                            "www.amazon.com",
-                            "graph.facebook.com",
-                            "accounts.google.com",
-                        ]:
-                            pass
-                        elif saml_regex.match(federation):
-                            pass
-                        else:
-                            self.add_finding(
-                                "Unknown federation source: {}".format(federation),
-                                severity.INVALID,
-                                location={"location": federation},
-                            )
-                elif key == "Service":
-                    # This should be something like apigateway.amazonaws.com
-                    # I don't know what all the restrictions could be though.
-                    pass
-                else:
-                    self.add_finding(
-                        "Unknown principal: {}".format(key),
-                        severity.INVALID,
-                        location={"location": principal_element},
-                    )
-        return True
+    def __init__(self, stmt, analyze=True):
+        self.findings = []
+        self.stmt = stmt
+        if analyze:
+            if not self.analyze_statement():
+                # Statement is malformed
+                self._is_valid = False
+                return
 
     def _check_condition(self, operator, condition_block, expanded_actions):
         """
@@ -562,6 +435,68 @@ class Statement:
                     )
 
         return
+
+    def get_resources_for_privilege(self, privilege_prefix, privilege_name):
+        """
+        If this privilege is allowed or denied by this statement, return the relevant resources.
+        Else return None.
+
+        For example, if the statement has Actions 's3:*', and resources
+        ["arn:aws:s3:::bucket", "arn:aws:s3:::bucket/*"]
+        and the privilege given is 's3:PutBucketPolicy' this should return ["arn:aws:s3:::bucket"],
+        as the other resource is only applicable to object related privileges.
+        
+        If the privilege given is 's3:ListAllMyBuckets' this should return None, as that privilege does not
+        apply to these resources.
+        """
+
+        if not self.in_actions(privilege_prefix, privilege_name):
+            # Given privilege is unrelated to this statement
+            return []
+
+        if "NotResource" in self.stmt:
+            # TODO How should I handle NotResource?
+            return ["*"]
+
+        affected_resources = []
+        privilege_info = get_privilege_info(privilege_prefix, privilege_name)
+
+        # Iterate through the resources defined in the action definition
+        for resource_type in privilege_info["resource_types"]:
+            resource_type = resource_type["resource_type"]
+
+            # Only check the required resources which have a "*" at the end
+            if "*" not in resource_type:
+                continue
+
+            arn_format = get_arn_format(
+                resource_type, privilege_info["service_resources"]
+            )
+
+            # At least one resource has to match the action's required resources
+            for resource in make_list(self.stmt["Resource"]):
+                if is_arn_match(resource_type, arn_format, resource):
+                    affected_resources.append(resource)
+                elif resource == "*":
+                    affected_resources.append(resource)
+
+        # Ensure we match on "*"
+        for resource in make_list(self.stmt["Resource"]):
+            if resource == "*":
+                affected_resources.append(resource)
+
+        return affected_resources
+
+    def add_finding(self, finding, severity, location={}):
+        """
+        Add finding to the class.
+
+        finding: String specifiying the problem
+        severity: misc.severity identifier
+        location: Dictionary with information about where this problem is. Often set to:
+            {"location": "string"}
+        """
+        self.findings.append(Finding(finding, severity, location))
 
     def analyze_statement(self):
         """
@@ -839,4 +774,69 @@ class Statement:
             for condition, condition_block in conditions[0].items():
                 self._check_condition(condition, condition_block, expanded_actions)
 
+        return True
+
+    def __str__(self):
+        return json.dumps(self.stmt, indent=2)
+
+    @property
+    def is_valid(self):
+        return self._is_valid
+
+    def _check_principal(self, principal_element):
+        """
+        Checks that the Principal (or NotPrincipal) element conforms to expectations
+        """
+
+        for principal in make_list(principal_element):
+            if principal == "*":
+                continue
+            for key in principal:
+                if key == "AWS":
+                    for aws_principal in make_list(principal[key]):
+                        account_id_regex = re.compile("^\d{12}$")
+                        arn_regex = re.compile("^arn:[-a-z\*]*:iam::(\d{12}|):.*$")
+
+                        if aws_principal == "*":
+                            pass
+                        elif account_id_regex.match(aws_principal):
+                            pass
+                        elif arn_regex.match(aws_principal):
+                            pass
+                        else:
+                            self.add_finding(
+                                "Unknown AWS principal: {}".format(aws_principal),
+                                severity.INVALID,
+                                location={"location": aws_principal},
+                            )
+                elif key == "Federated":
+                    for federation in make_list(principal[key]):
+                        saml_regex = re.compile(
+                            "^arn:[-a-z\*]*:iam::\d{12}:saml-provider/.*$"
+                        )
+                        if federation in [
+                            "cognito-identity.amazonaws.com",
+                            "www.amazon.com",
+                            "graph.facebook.com",
+                            "accounts.google.com",
+                        ]:
+                            pass
+                        elif saml_regex.match(federation):
+                            pass
+                        else:
+                            self.add_finding(
+                                "Unknown federation source: {}".format(federation),
+                                severity.INVALID,
+                                location={"location": federation},
+                            )
+                elif key == "Service":
+                    # This should be something like apigateway.amazonaws.com
+                    # I don't know what all the restrictions could be though.
+                    pass
+                else:
+                    self.add_finding(
+                        "Unknown principal: {}".format(key),
+                        severity.INVALID,
+                        location={"location": principal_element},
+                    )
         return True

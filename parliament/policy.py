@@ -77,9 +77,12 @@ class Policy:
             (meaning each statement must have an explicit allow or deny on the privilege) 
             determine if it is allowed, which means no Deny effects.
             """
+            # Check if any statement has a Deny effect
             for stmt in stmts:
-                if not stmt.effect_allow:
+                if stmt.effect == "Deny":
                     return False
+    
+            # If we get here, there are no Deny effects, so it's allowed
             return True
 
         allowed_resources = []

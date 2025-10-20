@@ -230,18 +230,6 @@ def translate_documentation_types(str):
 
     if str in ["Arn", "ARN"]:
         return "Arn"
-    elif str in ["Bool", "Boolean"]:
-        return "Bool"
-    elif str in ["Date"]:
-        return "Date"
-    elif str in ["Long", "Numeric"]:
-        return "Number"
-    elif str in ["String", "string", "ArrayOfString"]:
-        return "String"
-    elif str in ["Ip"]:
-        return "Ip"
-    else:
-        raise Exception("Unknown data format: {}".format(str))
 
 
 class Statement:
